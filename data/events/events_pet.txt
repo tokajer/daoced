@@ -1,0 +1,5 @@
+PetSetMoveState=Sets pet move state to the current state <br>(requires knowledge of the current value)
+PetSetCombatState=Sets pet combat state to the current state <br>(requires knowledge of the current state)
+PetAttack=Issues the attack command to the pet
+PetRelease=Issues the release pet command
+PetTarget=Issues the target pet command

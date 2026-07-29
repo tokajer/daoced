@@ -1,0 +1,8 @@
+~8A020CYou are bleeding!
+~8A020CYou are hit for 4 damage.
+~6E67C6You cast a Song of Rest Spell!
+~8A020CYou are poisoned!
+~8A020CYou are hit for 32 damage.
+~6E67C6Lament casts a spell!
+~93928EYou are healed by Trogdor for 206 hit points.
+~6E67C6Lament casts a spell!

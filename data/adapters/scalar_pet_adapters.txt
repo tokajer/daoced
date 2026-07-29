@@ -1,0 +1,17 @@
+#Thu Mar 12 22:44:43 CET 2026
+mini_pet_combat0=0
+mini_pet_combat1=0
+mini_pet_combat2=0
+mini_pet_effect0=0
+mini_pet_effect1=0
+mini_pet_effect2=0
+mini_pet_effect3=0
+mini_pet_effect4=0
+mini_pet_effect5=0
+mini_pet_effect6=0
+mini_pet_effect7=0
+mini_pet_life=75
+mini_pet_movement0=0
+mini_pet_movement1=0
+mini_pet_movement2=0
+mini_pet_movement3=0

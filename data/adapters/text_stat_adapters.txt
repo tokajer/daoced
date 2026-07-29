@@ -1,0 +1,24 @@
+#Thu Mar 12 22:44:43 CET 2026
+craft_title=Assistant
+guild_name=Blades of Hibernia
+guild_rank=Commander
+master_title=Master Title
+realm_rank=R10L9
+realm_title=Grove Protector
+stats_base_class=Fighter
+stats_body=+50%
+stats_cold=+23%
+stats_crush=+15%
+stats_energy=+23%
+stats_heat=-20%
+stats_matter=+25%
+stats_name=Yournamehere
+stats_profession=Armsman
+stats_race=Brit
+stats_slash=+50%
+stats_spirit=+25%
+stats_thrust=+20%
+stats_title=Lord
+summary_hit_label=Hit
+summary_target=Xmlbeastie
+summary_title=Yournamehere

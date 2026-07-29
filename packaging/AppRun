@@ -1,0 +1,120 @@
+#!/bin/bash
+# AppRun fuer den DAoC UI Editor.
+# Der AppImage-Mount ist schreibgeschuetzt, die App schreibt aber settings.ini,
+# log.txt und bounds.dat in ihr Arbeitsverzeichnis und liest data/, icons/,
+# images/ relativ dazu. Deshalb richten wir ein beschreibbares Arbeitsverzeichnis
+# im Benutzerprofil ein und starten von dort.
+
+set -u
+
+HERE="$(dirname "$(readlink -f "${0}")")"
+SRC="${HERE}/usr/share/daoced"
+JAVA="${HERE}/usr/lib/jre/bin/java"
+
+APPHOME="${XDG_DATA_HOME:-${HOME}/.local/share}/daoced"
+SETTINGS="${APPHOME}/settings.ini"
+mkdir -p "${APPHOME}"
+
+# Programmressourcen bei jedem Start abgleichen (bleiben so zur JAR passend).
+cp -f  "${SRC}/daoced.jar" "${APPHOME}/"
+cp -rf "${SRC}/data" "${SRC}/help" "${SRC}/icons" "${SRC}/images" "${APPHOME}/"
+
+# Benutzerdaten nur beim ersten Start anlegen, danach nie ueberschreiben.
+[ -e "${APPHOME}/bounds.dat" ] || cp "${SRC}/bounds.dat" "${APPHOME}/"
+
+# Aufraeumen: aeltere Pakete legten hier ein Attrappen-"ui/" ab (Kopie von data/
+# plus leerem atlantis/). Die App hielt das fuer die DAoC-Installation und
+# oeffnete ihre Datei-Dialoge in diesen Dummy-Pfaden. Nur entfernen, wenn es
+# wirklich die Attrappe ist -- ein echtes ui/ hat eine grosse uimain.xml.
+if [ -f "${APPHOME}/ui/uimain.xml" ] \
+   && cmp -s "${APPHOME}/ui/uimain.xml" "${SRC}/data/uimain.xml" \
+   && [ -d "${APPHOME}/ui/atlantis" ] \
+   && [ -z "$(ls -A "${APPHOME}/ui/atlantis" 2>/dev/null)" ]; then
+    rm -rf "${APPHOME}/ui"
+fi
+
+# --- Spielverzeichnis ermitteln ----------------------------------------------
+# Gueltig ist ein Ordner mit ui/uimain.xml und ui/atlantis -- genau das prueft
+# Settings.validateGameDir() in der App.
+is_game_dir() {
+    [ -n "${1}" ] && [ -f "${1}/ui/uimain.xml" ] && [ -d "${1}/ui/atlantis" ]
+}
+
+steam_libraries() {
+    printf '%s\n' "${HOME}/.local/share/Steam" "${HOME}/.steam/steam"
+    local vdf
+    for vdf in "${HOME}/.local/share/Steam/steamapps/libraryfolders.vdf" \
+               "${HOME}/.steam/steam/steamapps/libraryfolders.vdf"; do
+        [ -f "${vdf}" ] && sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)".*$/\1/p' "${vdf}"
+    done
+}
+
+# Gibt das Spielverzeichnis mit abschliessendem "/" aus, sonst nichts.
+# Symlinks werden aufgeloest, damit der Pfad dem entspricht, was auch das
+# Spiel selbst benutzt (Lutris-Prefixe liegen oft hinter einem Symlink).
+find_game_dir() {
+    local d lib
+    local had_nullglob=1
+    shopt -q nullglob || had_nullglob=0
+    shopt -s nullglob
+
+    # Reihenfolge: manuelle Vorgabe, Wine-/Proton-Prefixe, native Ordner, Steam.
+    for d in "${DAOCED_GAME_DIR:-}" \
+             "${HOME}"/Games/*/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot \
+             "${HOME}"/.wine/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot \
+             "${HOME}"/.local/share/wineprefixes/*/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot \
+             "${HOME}"/Games/DarkAgeofCamelot \
+             "${HOME}"/Games/*/Dark\ Age\ of\ Camelot; do
+        if is_game_dir "${d}"; then
+            printf '%s/\n' "$(readlink -f "${d}")"
+            [ "${had_nullglob}" -eq 0 ] && shopt -u nullglob
+            return 0
+        fi
+    done
+
+    while read -r lib; do
+        [ -n "${lib}" ] || continue
+        for d in "${lib}"/steamapps/common/Dark\ Age\ of\ Camelot \
+                 "${lib}"/steamapps/compatdata/*/pfx/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot; do
+            if is_game_dir "${d}"; then
+                printf '%s/\n' "$(readlink -f "${d}")"
+                [ "${had_nullglob}" -eq 0 ] && shopt -u nullglob
+                return 0
+            fi
+        done
+    done < <(steam_libraries)
+
+    [ "${had_nullglob}" -eq 0 ] && shopt -u nullglob
+    return 1
+}
+
+# java.util.Properties liest settings.ini als ISO-8859-1, "\" ist dort ein
+# Escape-Zeichen. Beides hier beruecksichtigen; scheitert die Umkodierung
+# (Pfad ausserhalb von Latin-1), bleibt der Wert leer und die App fragt nach.
+prop_value() {
+    printf '%s' "${1}" | sed 's/\\/\\\\/g' | iconv -f UTF-8 -t ISO-8859-1 2>/dev/null
+}
+
+# Nur solange kein Spielverzeichnis gesetzt ist. Eine spaetere Aenderung ueber
+# "Programm -> Spielverzeichnis" bleibt damit unangetastet.
+if ! grep -q '^GameDir=.' "${SETTINGS}" 2>/dev/null; then
+    GAMEDIR="$(find_game_dir)" || GAMEDIR=""
+    GAMEDIR_ESC="$(prop_value "${GAMEDIR}")"
+    if [ -n "${GAMEDIR_ESC}" ]; then
+        # Nicht an eine Zeile ohne abschliessenden Umbruch anhaengen.
+        if [ -s "${SETTINGS}" ] && [ -n "$(tail -c1 "${SETTINGS}")" ]; then
+            printf '\n' >> "${SETTINGS}"
+        fi
+        printf 'GameDir=%s\n' "${GAMEDIR_ESC}" >> "${SETTINGS}"
+        if [ -d "${GAMEDIR}ui/custom" ]; then
+            printf 'CustomDir=%s\n' "$(prop_value "${GAMEDIR}ui/custom/")" >> "${SETTINGS}"
+        fi
+        printf 'DAoCED: Spielverzeichnis erkannt: %s\n' "${GAMEDIR}" >&2
+    else
+        printf 'DAoCED: kein DAoC-Verzeichnis gefunden, bitte im Einstellungs-Dialog setzen\n' >&2
+        printf 'DAoCED: oder vorgeben mit DAOCED_GAME_DIR="/pfad/zu/Dark Age of Camelot"\n' >&2
+    fi
+fi
+
+cd "${APPHOME}" || exit 1
+exec "${JAVA}" -Xmx1024m -jar "${APPHOME}/daoced.jar" "$@"

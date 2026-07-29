@@ -1,0 +1,17 @@
+summary_player_hits=100
+summary_player_end=100
+summary_player_power=100
+summary_exp_fine=100
+summary_exp_coarse=10
+summary_champ_exp_coarse=10
+summary_champ_exp_fine=100
+summary_champ_exp_total=5
+summary_champ_level=11
+summary_target_hits=100
+master_exp=100
+master_rp=100
+concentration=100
+realm_exp_fine=100
+realm_exp_coarse=10
+stats_level=50
+combat_mode=1

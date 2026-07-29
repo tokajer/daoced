@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=DAoC UI Editor
+GenericName=UI Editor
+Comment=Dark Age of Camelot User Interface Editor
+Exec=AppRun
+Icon=daoced
+Categories=Utility;
+Terminal=false

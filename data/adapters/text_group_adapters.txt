@@ -1,0 +1,17 @@
+#Thu Mar 12 22:44:43 CET 2026
+group_class0=Fighter
+group_class1=Necromancer
+group_class2=Cleric
+group_class3=Scout
+group_class4=Champion
+group_class5=Hunter
+group_class6=Warlock
+group_class7=Bard
+group_name0=Yournamehere
+group_name1=Rumbler
+group_name2=Cor
+group_name3=Bowslap
+group_name4=Champus
+group_name5=Braken
+group_name6=Slith
+group_name7=Jacob

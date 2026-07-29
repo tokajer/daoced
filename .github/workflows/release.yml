@@ -1,0 +1,163 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # Die Runner haben kein libfuse2. appimagetool ist selbst ein AppImage und
+  # kann sich ohne FUSE nicht mounten -- mit dieser Variable entpackt es sich
+  # stattdessen selbst.
+  APPIMAGE_EXTRACT_AND_RUN: 1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Java bereitstellen (fuer Launch4j)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Systempakete
+        run: sudo apt-get update && sudo apt-get install -y zip unzip
+
+      # JREs, appimagetool und Launch4j sind zusammen ~440 MB. Gecacht werden
+      # nur die Archive; das Entpacken erledigt fetch-deps.sh in Sekunden.
+      - name: Bau-Werkzeuge cachen
+        uses: actions/cache@v4
+        with:
+          path: |
+            packaging/downloads/jre-linux.tar.gz
+            packaging/downloads/jre-windows.zip
+            packaging/downloads/appimagetool.AppImage
+            packaging/downloads/launch4j.tgz
+          key: deps-temurin21-appimagetool-launch4j350-v1
+
+      - name: Bau-Werkzeuge holen
+        run: ./build/fetch-deps.sh
+
+      - name: AppImage bauen
+        run: ./build/build-appimage.sh
+
+      - name: Windows-Paket bauen
+        run: ./build/build-windows.sh
+
+      - name: Anleitung beilegen
+        run: cp packaging/LIESMICH.md dist/LIESMICH.md
+
+      # Kein Blindflug: das frisch gebaute AppImage muss auspackbar sein, die
+      # richtige JAR enthalten und darf kein Attrappen-"ui/" mitbringen -- das
+      # wuerde die App als DAoC-Installation missdeuten und ihre Datei-Dialoge
+      # in leere Pfade schicken.
+      - name: AppImage pruefen
+        run: |
+          set -euo pipefail
+          cd dist
+          # --appimage-extract ist in die Runtime eingebaut und braucht kein FUSE.
+          ./DAoCED-x86_64.AppImage --appimage-extract > /dev/null
+          test -f squashfs-root/usr/share/daoced/daoced.jar
+          test -x squashfs-root/usr/lib/jre/bin/java
+          test -x squashfs-root/AppRun
+          if [ -d squashfs-root/usr/share/daoced/ui ]; then
+            echo "FEHLER: Attrappen-ui/ im Payload" >&2
+            exit 1
+          fi
+          cmp squashfs-root/usr/share/daoced/daoced.jar ../build/out/daoced-patched.jar
+          squashfs-root/usr/lib/jre/bin/java -version
+          rm -rf squashfs-root
+          echo "AppImage in Ordnung"
+
+      - name: Windows-Paket pruefen
+        run: |
+          set -euo pipefail
+          unzip -l dist/DAoCED-Windows-x64.zip > /tmp/winlist.txt
+          grep -q 'DAoCED-Windows/DAoCED.exe'  /tmp/winlist.txt
+          grep -q 'DAoCED-Windows/daoced.jar'  /tmp/winlist.txt
+          grep -q 'DAoCED-Windows/jre/bin/'    /tmp/winlist.txt
+          if grep -q 'DAoCED-Windows/ui/' /tmp/winlist.txt; then
+            echo "FEHLER: Attrappen-ui/ im Windows-Paket" >&2
+            exit 1
+          fi
+          echo "Windows-Paket in Ordnung"
+
+      - name: Pruefsummen erzeugen
+        run: |
+          cd dist
+          sha256sum DAoCED-x86_64.AppImage DAoCED-Windows-x64.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Artefakte hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: DAoCED-Pakete
+          path: |
+            dist/DAoCED-x86_64.AppImage
+            dist/DAoCED-Windows-x64.zip
+            dist/SHA256SUMS.txt
+            dist/LIESMICH.md
+          retention-days: 14
+
+      # gh ist auf den Runnern vorinstalliert -- keine Fremd-Action noetig.
+      - name: Release veroeffentlichen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/notes.md <<'EOF'
+          Portable Pakete des **DAoC User Interface Editor v1.80** mit
+          eingebauter Java-Runtime (Eclipse Temurin 21 LTS) — eine
+          Java-Installation ist nicht nötig.
+
+          ### Der Editor stammt nicht von mir
+
+          Entwickelt hat ihn **Brad Townsend**, veröffentlicht unter
+          <https://www.bradtownsend.com/daoced/>. Dieses Release verpackt
+          lediglich die Original-`daoced.jar` für heutiges Linux und Windows.
+          Aller Dank für das Programm gebührt ihm — Originalversion und
+          Neuigkeiten bitte direkt dort holen.
+
+          ### Dateien
+
+          | Datei | Plattform | Nutzung |
+          |-------|-----------|---------|
+          | `DAoCED-x86_64.AppImage` | Linux (x86_64) | ausführbar machen, doppelklicken |
+          | `DAoCED-Windows-x64.zip` | Windows (x64) | entpacken, `DAoCED.exe` starten |
+
+          `SHA256SUMS.txt` enthält die Prüfsummen, `LIESMICH.md` die
+          ausführliche Anleitung.
+
+          ### Hinweise
+
+          - **Linux:** Beim ersten Start werden Programmdaten nach
+            `~/.local/share/daoced` kopiert (der AppImage-Mount ist
+            schreibgeschützt). Die DAoC-Installation wird automatisch gesucht
+            (Wine-/Proton-Prefixe, `~/Games`, Steam-Bibliotheken); vorgeben
+            lässt sie sich mit `DAOCED_GAME_DIR=…`.
+          - **Windows:** ZIP an einen Ort **mit Schreibrechten** entpacken
+            (Desktop/Dokumente, nicht `C:\Programme`). SmartScreen beim ersten
+            Start → „Weitere Informationen" → „Trotzdem ausführen" (unsigniert).
+
+          *Dark Age of Camelot* ist eine Marke von Electronic Arts bzw.
+          Broadsword Online Games. Dieses Projekt steht in keiner Verbindung
+          zu ihnen.
+          EOF
+
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "DAoC UI Editor ${GITHUB_REF_NAME}" \
+            --notes-file /tmp/notes.md \
+            dist/DAoCED-x86_64.AppImage \
+            dist/DAoCED-Windows-x64.zip \
+            dist/SHA256SUMS.txt \
+            dist/LIESMICH.md

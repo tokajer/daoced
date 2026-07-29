@@ -1,0 +1,8 @@
+group_color0=FFFFFF
+group_color1=FFFFFF
+group_color2=FFFFFF
+group_color3=FFFFFF
+group_color4=FFFFFF
+group_color5=FFFFFF
+group_color6=CE1211
+group_color7=FFFFFF

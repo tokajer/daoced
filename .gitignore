@@ -1,0 +1,22 @@
+# Bau-Ergebnisse
+/dist/
+/build/out/
+
+# Vollstaendig generiert von build/build-appimage.sh bzw. build-windows.sh
+/packaging/AppDir/
+/packaging/DAoCED-Windows/
+/packaging/daoced-patched.jar
+
+# Heruntergeladene Werkzeuge (JREs, appimagetool, Launch4j) -- ~440 MB,
+# holt build/fetch-deps.sh bei Bedarf neu
+/packaging/downloads/
+
+# Laufzeitdateien der App, entstehen beim Starten im Arbeitsverzeichnis
+/settings.ini
+/log.txt
+/*.log
+
+# Windows-/macOS-Muell
+Thumbs.db
+.DS_Store
+desktop.ini

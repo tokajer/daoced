@@ -1,0 +1,30 @@
+<launch4jConfig>
+  <dontWrapJar>true</dontWrapJar>
+  <headerType>gui</headerType>
+  <jar>daoced.jar</jar>
+  <outfile>@OUTFILE@</outfile>
+  <errTitle>DAoC UI Editor</errTitle>
+  <chdir>.</chdir>
+  <priority>normal</priority>
+  <downloadUrl>https://adoptium.net</downloadUrl>
+  <stayAlive>false</stayAlive>
+  <restartOnCrash>false</restartOnCrash>
+  <icon>@ICON@</icon>
+  <jre>
+    <path>jre</path>
+    <requiresJdk>false</requiresJdk>
+    <requires64Bit>true</requires64Bit>
+    <opt>-Xmx1024m</opt>
+  </jre>
+  <versionInfo>
+    <fileVersion>1.80.0.0</fileVersion>
+    <txtFileVersion>1.80</txtFileVersion>
+    <fileDescription>Dark Age of Camelot UI Editor</fileDescription>
+    <copyright>DAoC UI Editor</copyright>
+    <productVersion>1.80.0.0</productVersion>
+    <txtProductVersion>1.80</txtProductVersion>
+    <productName>DAoC UI Editor</productName>
+    <internalName>DAoCED</internalName>
+    <originalFilename>DAoCED.exe</originalFilename>
+  </versionInfo>
+</launch4jConfig>
