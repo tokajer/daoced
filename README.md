@@ -111,3 +111,8 @@ Temurin](https://adoptium.net/) (GPLv2 mit Classpath Exception).
 
 *Dark Age of Camelot* ist eine Marke von Electronic Arts bzw. Broadsword
 Online Games. Dieses Projekt steht in keiner Verbindung zu ihnen.
+
+
+## If you like my work you can
+
+[![Buy me a coffee](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=☕&slug=tokajer&button_colour=1e4c7a&font_colour=ffffff&font_family=Inter&outline_colour=ffffff&coffee_colour=FFDD00)](https://www.buymeacoffee.com/tokajer)
