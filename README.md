@@ -109,3 +109,7 @@ The bundled Java runtime is [Eclipse Temurin](https://adoptium.net/)
 
 *Dark Age of Camelot* is a trademark of Electronic Arts / Broadsword Online
 Games. This project is not affiliated with them.
+
+## If you like my work you can
+
+[![Buy me a coffee](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=☕&slug=tokajer&button_colour=1e4c7a&font_colour=ffffff&font_family=Inter&outline_colour=ffffff&coffee_colour=FFDD00)](https://www.buymeacoffee.com/tokajer)
