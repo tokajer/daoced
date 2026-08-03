@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Laedt die Bau-Werkzeuge nach packaging/downloads/ (nicht im Repo, ~440 MB).
-# Ueberspringt, was schon da ist -- mehrfaches Aufrufen ist unschaedlich.
+# Downloads the build tools into packaging/downloads/ (not in the repo, ~440 MB).
+# Skips whatever is already there -- calling it repeatedly is harmless.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DL="${ROOT}/packaging/downloads"
 
-# Eclipse Temurin 21 (LTS). Die API liefert immer das aktuelle GA-Release,
-# damit Sicherheitsupdates ohne Anpassung hier ankommen.
+# Eclipse Temurin 21 (LTS). The API always serves the current GA release, so
+# security updates arrive here without any change.
 JRE_LINUX_URL="https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jre/hotspot/normal/eclipse"
 JRE_WINDOWS_URL="https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
@@ -18,15 +18,15 @@ mkdir -p "${DL}"
 fetch() {
     local url="$1" out="$2"
     if [ -s "${DL}/${out}" ]; then
-        echo "  vorhanden: ${out}"
+        echo "  present: ${out}"
         return 0
     fi
-    echo "  lade: ${out}"
+    echo "  downloading: ${out}"
     curl -fsSL --retry 3 --retry-delay 5 -o "${DL}/${out}.part" "${url}"
     mv "${DL}/${out}.part" "${DL}/${out}"
 }
 
-echo "Bau-Werkzeuge holen nach ${DL}"
+echo "Fetching build tools into ${DL}"
 fetch "${JRE_LINUX_URL}"    "jre-linux.tar.gz"
 fetch "${JRE_WINDOWS_URL}"  "jre-windows.zip"
 fetch "${APPIMAGETOOL_URL}" "appimagetool.AppImage"
@@ -34,25 +34,25 @@ fetch "${LAUNCH4J_URL}"     "launch4j.tgz"
 
 chmod +x "${DL}/appimagetool.AppImage"
 
-# Entpacken, wo die Bau-Skripte es erwarten.
+# Unpack where the build scripts expect it.
 if [ ! -d "${DL}/jre-linux" ]; then
-    echo "  entpacke: jre-linux"
+    echo "  unpacking: jre-linux"
     mkdir -p "${DL}/jre-linux"
     tar -xzf "${DL}/jre-linux.tar.gz" -C "${DL}/jre-linux" --strip-components=1
 fi
 
 if [ ! -d "${DL}/jre-windows" ]; then
-    echo "  entpacke: jre-windows"
+    echo "  unpacking: jre-windows"
     tmp="$(mktemp -d)"
     unzip -qo "${DL}/jre-windows.zip" -d "${tmp}"
-    # Das ZIP enthaelt genau einen Ordner jdk-21.x.x-jre/
+    # The ZIP contains exactly one folder jdk-21.x.x-jre/
     mv "${tmp}"/*/ "${DL}/jre-windows"
     rm -rf "${tmp}"
 fi
 
 if [ ! -d "${DL}/launch4j" ]; then
-    echo "  entpacke: launch4j"
+    echo "  unpacking: launch4j"
     tar -xzf "${DL}/launch4j.tgz" -C "${DL}"
 fi
 
-echo "fertig."
+echo "done."

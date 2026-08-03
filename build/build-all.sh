@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Baut beide Pakete und legt die Anleitung dazu.
+# Builds both packages and drops the manual next to them.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,7 +11,7 @@ echo
 "${ROOT}/build/build-windows.sh"
 echo
 
-install -m 644 "${ROOT}/packaging/LIESMICH.md" "${ROOT}/dist/LIESMICH.md"
+install -m 644 "${ROOT}/packaging/README.md" "${ROOT}/dist/README.md"
 
-echo "Alles fertig:"
+echo "All done:"
 ls -lh "${ROOT}/dist"

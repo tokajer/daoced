@@ -1,113 +1,111 @@
-# DAoC UI Editor – Linux- und Windows-Pakete
+# DAoC UI Editor – Linux and Windows packages
 
-Fertige, portable Pakete des **DAoC User Interface Editor v1.80** für Linux
-(AppImage) und Windows (portables ZIP). Beide bringen eine eigene Java-Runtime
-mit, eine Java-Installation ist also **nicht** nötig.
+Ready-made, portable packages of the **DAoC User Interface Editor v1.80** for
+Linux (AppImage) and Windows (portable ZIP). Both bundle their own Java runtime,
+so a Java installation is **not** required.
 
-> ### Der Editor stammt nicht von mir
+> ### The editor is not mine
 >
-> Der DAoC UI Editor wurde von **Brad Townsend** entwickelt und wird auf
-> **<https://www.bradtownsend.com/daoced/>** veröffentlicht. Dieses Repository
-> enthält **keine** eigene Version des Editors – es verpackt lediglich die
-> Original-`daoced.jar` so, dass sie auf heutigem Linux und Windows ohne
-> vorinstalliertes Java startet. Aller Dank für das Programm gebührt ihm.
+> The DAoC UI Editor was written by **Brad Townsend** and is published at
+> **<https://www.bradtownsend.com/daoced/>**. This repository contains **no**
+> version of the editor of its own – it merely packages the original
+> `daoced.jar` so that it starts on today's Linux and Windows without a
+> preinstalled Java. All credit for the program goes to him.
 >
-> Bitte lade die Originalversion und aktuelle Neuigkeiten direkt bei ihm:
+> Please get the original version and current news directly from him:
 > <https://www.bradtownsend.com/daoced/>
 
 ## Download
 
-Die fertigen Pakete liegen unter
+The finished packages live under
 [Releases](../../releases/latest):
 
-| Datei | Plattform | Nutzung |
-|-------|-----------|---------|
-| `DAoCED-x86_64.AppImage` | Linux (x86_64) | ausführbar machen, doppelklicken |
-| `DAoCED-Windows-x64.zip` | Windows (x64) | entpacken, `DAoCED.exe` starten |
+| File | Platform | Usage |
+|------|----------|-------|
+| `DAoCED-x86_64.AppImage` | Linux (x86_64) | make executable, double-click |
+| `DAoCED-Windows-x64.zip` | Windows (x64) | unpack, start `DAoCED.exe` |
 
-Details zu Erststart, Spielverzeichnis-Erkennung und Fehlerbehebung stehen in
-[packaging/LIESMICH.md](packaging/LIESMICH.md) (liegt jedem Release bei).
+Details on the first start, game directory detection and troubleshooting are in
+[packaging/README.md](packaging/README.md) (shipped with every release).
 
-## Was an der Original-JAR geändert wurde
+## What was changed in the original JAR
 
-Die App ist von 2011 und rein für Windows gebaut. An sieben Stellen benutzt sie
-einen Backslash als Pfadtrenner. Unter Linux ist `\` kein Trenner, sondern ein
-gewöhnliches Zeichen im Dateinamen – entsprechend schlagen dort Pfadprüfungen
-fehl (z. B. „Hintergrundbild muss einen korrekten Dateinamen beinhalten", weil
-`images\background.jpg` nicht gefunden wird).
+The app is from 2011 and was built purely for Windows. In seven places it uses a
+backslash as the path separator. On Linux, `\` is not a separator but an ordinary
+character in a file name – so path checks fail there (e.g. "Background image must
+contain a valid file name", because `images\background.jpg` is not found).
 
-[`build/patch-jar.sh`](build/patch-jar.sh) ersetzt genau diese **sieben Bytes**
-`0x5C` (`\`) durch `0x2F` (`/`) und entfernt anschließend die verwaiste
-JAR-Signatur, weil die JVM sonst die geänderten Klassen ablehnt. Forward-Slashes
-funktionieren unter Windows genauso – die gepatchte JAR bleibt also auf beiden
-Plattformen brauchbar. Das Skript prüft vorab die SHA-256 des Originals und
-verifiziert jedes Byte vor dem Schreiben, bricht also ab, statt bei einer
-anderen JAR-Version blind hineinzuschreiben.
+[`build/patch-jar.sh`](build/patch-jar.sh) replaces exactly those **seven bytes**
+`0x5C` (`\`) with `0x2F` (`/`) and afterwards removes the orphaned JAR signature,
+because otherwise the JVM rejects the modified classes. Forward slashes work just
+as well on Windows – the patched JAR therefore stays usable on both platforms.
+The script checks the SHA-256 of the original beforehand and verifies every byte
+before writing, so it aborts instead of blindly patching a different JAR version.
 
-Die Original-`daoced.jar` liegt unverändert im Repository und wird nie
-überschrieben.
+The original `daoced.jar` stays unchanged in the repository and is never
+overwritten.
 
-## Selbst bauen
+## Building it yourself
 
-Voraussetzungen: `bash`, `curl`, `zip`, `unzip`, `tar`, ein `java` im PATH
-(nur für Launch4j) und ca. 1 GB Plattenplatz.
+Requirements: `bash`, `curl`, `zip`, `unzip`, `tar`, a `java` on the PATH
+(only for Launch4j) and about 1 GB of disk space.
 
 ```bash
 ./build/build-all.sh
 ```
 
-Das lädt beim ersten Mal die Werkzeuge nach `packaging/downloads/`
-(Temurin-21-JREs, `appimagetool`, Launch4j; zusammen ~440 MB) und legt die
-fertigen Pakete in `dist/` ab. Einzelschritte:
+On the first run this downloads the tools into `packaging/downloads/`
+(Temurin 21 JREs, `appimagetool`, Launch4j; ~440 MB in total) and puts the
+finished packages into `dist/`. Individual steps:
 
 ```bash
-./build/fetch-deps.sh       # Werkzeuge holen (überspringt Vorhandenes)
+./build/fetch-deps.sh       # get the tools (skips what is already there)
 ./build/patch-jar.sh        # daoced.jar -> build/out/daoced-patched.jar
 ./build/build-appimage.sh   # dist/DAoCED-x86_64.AppImage
 ./build/build-windows.sh    # dist/DAoCED-Windows-x64.zip
 ```
 
-`packaging/AppDir/` und `packaging/DAoCED-Windows/` werden bei jedem Lauf
-komplett neu erzeugt – dort nichts von Hand pflegen.
+`packaging/AppDir/` and `packaging/DAoCED-Windows/` are regenerated from scratch
+on every run – do not maintain anything in them by hand.
 
-## Release veröffentlichen
+## Publishing a release
 
-Ein Tag der Form `v*` baut beide Pakete und legt einen GitHub-Release an:
+A tag of the form `v*` builds both packages and creates a GitHub release:
 
 ```bash
 git tag v1.80.1
 git push origin v1.80.1
 ```
 
-Alternativ lässt sich der Workflow unter *Actions → Release → Run workflow*
-auch ohne Tag starten (baut dann nur, ohne zu veröffentlichen).
+Alternatively the workflow can be started without a tag under
+*Actions → Release → Run workflow* (it then only builds, without publishing).
 
-## Aufbau
+## Layout
 
 ```
-daoced.jar              Original von Brad Townsend, unverändert
-data/ help/ icons/      Programmdaten aus der Originalverteilung
+daoced.jar              original by Brad Townsend, unchanged
+data/ help/ icons/      program data from the original distribution
 images/ bounds.dat
-daoced.bat              Starter für ein lokal installiertes Java
-build/                  Bau-Skripte
-packaging/              AppRun, .desktop, Icons, Launch4j-Vorlage, LIESMICH
-.github/workflows/      Release-Automatik
+daoced.bat              launcher for a locally installed Java
+build/                  build scripts
+packaging/              AppRun, .desktop, icons, Launch4j template, README
+.github/workflows/      release automation
 ```
 
-## Lizenz & Rechte
+## License & rights
 
-Die Bau-Skripte und Verpackungsdateien in diesem Repository stehen unter der
-[MIT-Lizenz](LICENSE).
+The build scripts and packaging files in this repository are under the
+[MIT license](LICENSE).
 
-Das gilt **nicht** für den Editor selbst: `daoced.jar` sowie die Inhalte von
-`data/`, `help/`, `icons/` und `images/` stammen aus der Originalverteilung von
-Brad Townsend und unterliegen dessen Bedingungen – siehe
-<https://www.bradtownsend.com/daoced/>. Sie werden hier unverändert
-weitergegeben, damit die Pakete ohne separaten Download funktionieren. Sollte
-der Autor die Weitergabe nicht wünschen, entferne ich sie auf Zuruf.
+That does **not** apply to the editor itself: `daoced.jar` as well as the
+contents of `data/`, `help/`, `icons/` and `images/` come from Brad Townsend's
+original distribution and are subject to his terms – see
+<https://www.bradtownsend.com/daoced/>. They are passed on here unchanged so the
+packages work without a separate download. Should the author not want them
+redistributed, I will remove them on request.
 
-Die mitgelieferte Java-Runtime ist [Eclipse
-Temurin](https://adoptium.net/) (GPLv2 mit Classpath Exception).
+The bundled Java runtime is [Eclipse Temurin](https://adoptium.net/)
+(GPLv2 with Classpath Exception).
 
-*Dark Age of Camelot* ist eine Marke von Electronic Arts bzw. Broadsword
-Online Games. Dieses Projekt steht in keiner Verbindung zu ihnen.
+*Dark Age of Camelot* is a trademark of Electronic Arts / Broadsword Online
+Games. This project is not affiliated with them.

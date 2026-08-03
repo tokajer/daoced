@@ -1,27 +1,26 @@
 #!/usr/bin/env bash
-# Erzeugt aus dem unveraenderten daoced.jar eine Linux-taugliche Fassung.
+# Turns the unmodified daoced.jar into a Linux-capable version.
 #
-# Hintergrund: Die App von 2011 ist reines Windows und benutzt an sieben
-# Stellen einen Backslash als Pfadtrenner. Unter Linux ist "\" kein Trenner,
-# sondern ein normales Zeichen im Dateinamen -- entsprechend schlagen dort
-# Pfadpruefungen fehl (z.B. "Hintergrundbild muss einen korrekten Dateinamen
-# beinhalten", weil images\background.jpg nicht gefunden wird).
+# Background: the 2011 app is Windows-only and uses a backslash as the path
+# separator in seven places. On Linux, "\" is not a separator but an ordinary
+# character in a file name -- so path checks fail there (e.g. "Background image
+# must contain a valid file name", because images\background.jpg is not found).
 #
-# Der Patch ist minimal: sieben einzelne Bytes 0x5C ("\") werden zu 0x2F ("/").
-# Forward-Slashes funktionieren unter Windows genauso, die JAR bleibt also
-# plattformuebergreifend brauchbar. Ausserdem wird die verwaiste JAR-Signatur
-# entfernt, sonst verweigert die JVM die geaenderten Klassen.
+# The patch is minimal: seven single bytes 0x5C ("\") become 0x2F ("/").
+# Forward slashes work just as well on Windows, so the JAR stays usable across
+# platforms. In addition the orphaned JAR signature is removed, otherwise the
+# JVM refuses the modified classes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC_JAR="${1:-${ROOT}/daoced.jar}"
 OUT_JAR="${2:-${ROOT}/build/out/daoced-patched.jar}"
 
-# Bekannte Pruefsumme des Originals (daoced.jar v1.80, 16.12.2011).
+# Known checksum of the original (daoced.jar v1.80, 2011-12-16).
 EXPECTED_SHA256="427550bd243b3d0f879842bcddb17f16e789c32ce586e234b6a4e2c0b313837b"
 
-# Zu patchende Stellen: <Klassendatei>:<Byte-Offset ab 0>
-# Die Offsets zeigen jeweils auf ein "\" in einem Konstanten-Pool-Eintrag.
+# Places to patch: <class file>:<byte offset from 0>
+# Each offset points at a "\" inside a constant pool entry.
 PATCHES=(
     "daoc/editor/model/Settings.class:989"             # "ui\"            -> "ui/"
     "daoc/editor/model/Settings.class:2177"            # "images\bg.jpg"  -> "images/..."
@@ -33,70 +32,69 @@ PATCHES=(
 )
 
 log() { printf '  %s\n' "$*"; }
-die() { printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-[ -f "${SRC_JAR}" ] || die "Original-JAR nicht gefunden: ${SRC_JAR}"
-command -v unzip >/dev/null || die "unzip wird benoetigt"
-command -v zip   >/dev/null || die "zip wird benoetigt"
+[ -f "${SRC_JAR}" ] || die "original JAR not found: ${SRC_JAR}"
+command -v unzip >/dev/null || die "unzip is required"
+command -v zip   >/dev/null || die "zip is required"
 
-echo "JAR patchen: ${SRC_JAR}"
+echo "Patching JAR: ${SRC_JAR}"
 
 actual_sha="$(sha256sum "${SRC_JAR}" | cut -d' ' -f1)"
 if [ "${actual_sha}" != "${EXPECTED_SHA256}" ]; then
-    die "Unerwartete Pruefsumme.
-       erwartet: ${EXPECTED_SHA256}
-       gefunden: ${actual_sha}
-       Die Byte-Offsets unten gelten nur fuer daoced.jar v1.80 (16.12.2011)."
+    die "Unexpected checksum.
+       expected: ${EXPECTED_SHA256}
+       found:    ${actual_sha}
+       The byte offsets below only apply to daoced.jar v1.80 (2011-12-16)."
 fi
-log "Pruefsumme des Originals stimmt"
+log "checksum of the original matches"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
 unzip -qo "${SRC_JAR}" -d "${WORK}/jar"
 
-# --- 1. Backslashes zu Forward-Slashes -------------------------------------
+# --- 1. Backslashes to forward slashes -------------------------------------
 for entry in "${PATCHES[@]}"; do
     file="${WORK}/jar/${entry%:*}"
     offset="${entry##*:}"
-    [ -f "${file}" ] || die "Klasse fehlt im JAR: ${entry%:*}"
+    [ -f "${file}" ] || die "class missing from the JAR: ${entry%:*}"
 
-    # Vor dem Schreiben pruefen, dass dort wirklich ein "\" steht.
+    # Before writing, check that there really is a "\" at that spot.
     current="$(dd if="${file}" bs=1 skip="${offset}" count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')"
-    [ "${current}" = "5c" ] || die "An ${entry} steht 0x${current} statt 0x5c (Backslash)."
+    [ "${current}" = "5c" ] || die "At ${entry} there is 0x${current} instead of 0x5c (backslash)."
 
-    # Zeitstempel merken: dd wuerde ihn auf "jetzt" setzen, was spaeter als
-    # abweichender DOS-Zeitstempel im ZIP landet und den Build unreproduzierbar
-    # macht.
+    # Remember the timestamp: dd would set it to "now", which later ends up as a
+    # differing DOS timestamp in the ZIP and makes the build unreproducible.
     stamp="$(stat -c %y "${file}")"
     printf '/' | dd of="${file}" bs=1 seek="${offset}" count=1 conv=notrunc status=none
     touch -d "${stamp}" "${file}"
 done
-log "${#PATCHES[@]} Bytes 0x5c -> 0x2f ersetzt"
+log "${#PATCHES[@]} bytes 0x5c -> 0x2f replaced"
 
-# --- 2. JAR-Signatur entfernen ---------------------------------------------
-# Die Signatur deckt die alten Klassen-Digests ab. Bleibt sie drin, bricht die
-# JVM mit SecurityException ab. Das Manifest wird auf das Noetige reduziert.
+# --- 2. Remove the JAR signature -------------------------------------------
+# The signature covers the old class digests. If it stays in, the JVM aborts
+# with a SecurityException. The manifest is reduced to the essentials.
 rm -f "${WORK}/jar/META-INF/"*.RSA "${WORK}/jar/META-INF/"*.DSA "${WORK}/jar/META-INF/"*.SF
-# Zeilenenden CRLF und abschliessende Leerzeile -- so schreibt es die JAR-Spec
-# vor, und so stand es auch im Original.
+# CRLF line endings and a trailing blank line -- that is what the JAR spec
+# requires, and that is how it was in the original too.
 printf 'Manifest-Version: 1.0\r\nClass-Path: .\r\nMain-Class: daoc.editor.Main\r\n\r\n' \
     > "${WORK}/jar/META-INF/MANIFEST.MF"
-# Zeitstempel vom Original uebernehmen, sonst ist die erzeugte JAR bei jedem
-# Lauf ein anderes Byte-Muster (stoert Pruefsummen in Releases).
+# Take the timestamp from the original, otherwise the generated JAR is a
+# different byte pattern on every run (which upsets checksums in releases).
 touch -r "${SRC_JAR}" "${WORK}/jar/META-INF/MANIFEST.MF"
-log "Signatur entfernt, Manifest neu geschrieben"
+log "signature removed, manifest rewritten"
 
-# --- 3. Neu packen ----------------------------------------------------------
-# Reproduzierbar packen, damit zwei Laeufe dieselbe Pruefsumme ergeben:
-#  * Verzeichniseintraege bekommen beim Entpacken die aktuelle Uhrzeit. Im ZIP
-#    landet die mit 2-Sekunden-Aufloesung -- ohne Normierung unterscheiden sich
-#    sonst zwei Builds. Dateien behalten ihre Original-Zeitstempel von 2011.
-#  * Die Eintragsreihenfolge kommt sonst aus readdir(); sortiert ist sie fest.
+# --- 3. Repack --------------------------------------------------------------
+# Pack reproducibly so that two runs produce the same checksum:
+#  * Directory entries get the current time when unpacking. That lands in the
+#    ZIP with 2-second resolution -- without normalising it, two builds would
+#    differ. Files keep their original 2011 timestamps.
+#  * Otherwise the entry order comes from readdir(); sorted, it is fixed.
 find "${WORK}/jar" -type d -exec touch -r "${SRC_JAR}" {} +
 
 mkdir -p "$(dirname "${OUT_JAR}")"
 rm -f "${OUT_JAR}"
 ( cd "${WORK}/jar" && find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort | zip -qX -@ "${OUT_JAR}" )
 
-log "geschrieben: ${OUT_JAR} (sha256 $(sha256sum "${OUT_JAR}" | cut -c1-16)...)"
+log "written: ${OUT_JAR} (sha256 $(sha256sum "${OUT_JAR}" | cut -c1-16)...)"

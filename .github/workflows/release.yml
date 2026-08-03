@@ -10,9 +10,8 @@ permissions:
   contents: write
 
 env:
-  # Die Runner haben kein libfuse2. appimagetool ist selbst ein AppImage und
-  # kann sich ohne FUSE nicht mounten -- mit dieser Variable entpackt es sich
-  # stattdessen selbst.
+  # The runners have no libfuse2. appimagetool is an AppImage itself and cannot
+  # mount itself without FUSE -- with this variable it extracts itself instead.
   APPIMAGE_EXTRACT_AND_RUN: 1
 
 jobs:
@@ -20,21 +19,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Repository auschecken
+      - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Java bereitstellen (fuer Launch4j)
+      - name: Provide Java (for Launch4j)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Systempakete
+      - name: System packages
         run: sudo apt-get update && sudo apt-get install -y zip unzip
 
-      # JREs, appimagetool und Launch4j sind zusammen ~440 MB. Gecacht werden
-      # nur die Archive; das Entpacken erledigt fetch-deps.sh in Sekunden.
-      - name: Bau-Werkzeuge cachen
+      # The JREs, appimagetool and Launch4j are ~440 MB in total. Only the
+      # archives are cached; fetch-deps.sh does the unpacking in seconds.
+      - name: Cache build tools
         uses: actions/cache@v4
         with:
           path: |
@@ -44,41 +43,41 @@ jobs:
             packaging/downloads/launch4j.tgz
           key: deps-temurin21-appimagetool-launch4j350-v1
 
-      - name: Bau-Werkzeuge holen
+      - name: Fetch build tools
         run: ./build/fetch-deps.sh
 
-      - name: AppImage bauen
+      - name: Build AppImage
         run: ./build/build-appimage.sh
 
-      - name: Windows-Paket bauen
+      - name: Build Windows package
         run: ./build/build-windows.sh
 
-      - name: Anleitung beilegen
-        run: cp packaging/LIESMICH.md dist/LIESMICH.md
+      - name: Attach the manual
+        run: cp packaging/README.md dist/README.md
 
-      # Kein Blindflug: das frisch gebaute AppImage muss auspackbar sein, die
-      # richtige JAR enthalten und darf kein Attrappen-"ui/" mitbringen -- das
-      # wuerde die App als DAoC-Installation missdeuten und ihre Datei-Dialoge
-      # in leere Pfade schicken.
-      - name: AppImage pruefen
+      # No flying blind: the freshly built AppImage has to be extractable,
+      # contain the right JAR and must not ship a dummy "ui/" -- that would make
+      # the app mistake it for a DAoC installation and send its file dialogs
+      # into empty paths.
+      - name: Check AppImage
         run: |
           set -euo pipefail
           cd dist
-          # --appimage-extract ist in die Runtime eingebaut und braucht kein FUSE.
+          # --appimage-extract is built into the runtime and needs no FUSE.
           ./DAoCED-x86_64.AppImage --appimage-extract > /dev/null
           test -f squashfs-root/usr/share/daoced/daoced.jar
           test -x squashfs-root/usr/lib/jre/bin/java
           test -x squashfs-root/AppRun
           if [ -d squashfs-root/usr/share/daoced/ui ]; then
-            echo "FEHLER: Attrappen-ui/ im Payload" >&2
+            echo "ERROR: dummy ui/ in the payload" >&2
             exit 1
           fi
           cmp squashfs-root/usr/share/daoced/daoced.jar ../build/out/daoced-patched.jar
           squashfs-root/usr/lib/jre/bin/java -version
           rm -rf squashfs-root
-          echo "AppImage in Ordnung"
+          echo "AppImage OK"
 
-      - name: Windows-Paket pruefen
+      - name: Check Windows package
         run: |
           set -euo pipefail
           unzip -l dist/DAoCED-Windows-x64.zip > /tmp/winlist.txt
@@ -86,72 +85,70 @@ jobs:
           grep -q 'DAoCED-Windows/daoced.jar'  /tmp/winlist.txt
           grep -q 'DAoCED-Windows/jre/bin/'    /tmp/winlist.txt
           if grep -q 'DAoCED-Windows/ui/' /tmp/winlist.txt; then
-            echo "FEHLER: Attrappen-ui/ im Windows-Paket" >&2
+            echo "ERROR: dummy ui/ in the Windows package" >&2
             exit 1
           fi
-          echo "Windows-Paket in Ordnung"
+          echo "Windows package OK"
 
-      - name: Pruefsummen erzeugen
+      - name: Generate checksums
         run: |
           cd dist
           sha256sum DAoCED-x86_64.AppImage DAoCED-Windows-x64.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Artefakte hochladen
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DAoCED-Pakete
+          name: DAoCED-packages
           path: |
             dist/DAoCED-x86_64.AppImage
             dist/DAoCED-Windows-x64.zip
             dist/SHA256SUMS.txt
-            dist/LIESMICH.md
+            dist/README.md
           retention-days: 14
 
-      # gh ist auf den Runnern vorinstalliert -- keine Fremd-Action noetig.
-      - name: Release veroeffentlichen
+      # gh is preinstalled on the runners -- no third-party action needed.
+      - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           cat > /tmp/notes.md <<'EOF'
-          Portable Pakete des **DAoC User Interface Editor v1.80** mit
-          eingebauter Java-Runtime (Eclipse Temurin 21 LTS) — eine
-          Java-Installation ist nicht nötig.
+          Portable packages of the **DAoC User Interface Editor v1.80** with a
+          built-in Java runtime (Eclipse Temurin 21 LTS) — a Java installation
+          is not required.
 
-          ### Der Editor stammt nicht von mir
+          ### The editor is not mine
 
-          Entwickelt hat ihn **Brad Townsend**, veröffentlicht unter
-          <https://www.bradtownsend.com/daoced/>. Dieses Release verpackt
-          lediglich die Original-`daoced.jar` für heutiges Linux und Windows.
-          Aller Dank für das Programm gebührt ihm — Originalversion und
-          Neuigkeiten bitte direkt dort holen.
+          It was written by **Brad Townsend** and published at
+          <https://www.bradtownsend.com/daoced/>. This release merely wraps the
+          original `daoced.jar` for today's Linux and Windows. All credit for
+          the program goes to him — please get the original version and news
+          directly from there.
 
-          ### Dateien
+          ### Files
 
-          | Datei | Plattform | Nutzung |
-          |-------|-----------|---------|
-          | `DAoCED-x86_64.AppImage` | Linux (x86_64) | ausführbar machen, doppelklicken |
-          | `DAoCED-Windows-x64.zip` | Windows (x64) | entpacken, `DAoCED.exe` starten |
+          | File | Platform | Usage |
+          |------|----------|-------|
+          | `DAoCED-x86_64.AppImage` | Linux (x86_64) | make executable, double-click |
+          | `DAoCED-Windows-x64.zip` | Windows (x64) | unpack, start `DAoCED.exe` |
 
-          `SHA256SUMS.txt` enthält die Prüfsummen, `LIESMICH.md` die
-          ausführliche Anleitung.
+          `SHA256SUMS.txt` holds the checksums, `README.md` the detailed manual.
 
-          ### Hinweise
+          ### Notes
 
-          - **Linux:** Beim ersten Start werden Programmdaten nach
-            `~/.local/share/daoced` kopiert (der AppImage-Mount ist
-            schreibgeschützt). Die DAoC-Installation wird automatisch gesucht
-            (Wine-/Proton-Prefixe, `~/Games`, Steam-Bibliotheken); vorgeben
-            lässt sie sich mit `DAOCED_GAME_DIR=…`.
-          - **Windows:** ZIP an einen Ort **mit Schreibrechten** entpacken
-            (Desktop/Dokumente, nicht `C:\Programme`). SmartScreen beim ersten
-            Start → „Weitere Informationen" → „Trotzdem ausführen" (unsigniert).
+          - **Linux:** on the first start, program data is copied to
+            `~/.local/share/daoced` (the AppImage mount is read-only). The DAoC
+            installation is searched for automatically (Wine/Proton prefixes,
+            `~/Games`, Steam libraries); it can be specified with
+            `DAOCED_GAME_DIR=…`.
+          - **Windows:** unpack the ZIP to a location **with write permissions**
+            (Desktop/Documents, not `C:\Program Files`). SmartScreen on the
+            first start → "More info" → "Run anyway" (unsigned).
 
-          *Dark Age of Camelot* ist eine Marke von Electronic Arts bzw.
-          Broadsword Online Games. Dieses Projekt steht in keiner Verbindung
-          zu ihnen.
+          *Dark Age of Camelot* is a trademark of Electronic Arts / Broadsword
+          Online Games. This project is not affiliated with them.
           EOF
 
           gh release create "${GITHUB_REF_NAME}" \
@@ -160,4 +157,4 @@ jobs:
             dist/DAoCED-x86_64.AppImage \
             dist/DAoCED-Windows-x64.zip \
             dist/SHA256SUMS.txt \
-            dist/LIESMICH.md
+            dist/README.md

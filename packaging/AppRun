@@ -1,9 +1,9 @@
 #!/bin/bash
-# AppRun fuer den DAoC UI Editor.
-# Der AppImage-Mount ist schreibgeschuetzt, die App schreibt aber settings.ini,
-# log.txt und bounds.dat in ihr Arbeitsverzeichnis und liest data/, icons/,
-# images/ relativ dazu. Deshalb richten wir ein beschreibbares Arbeitsverzeichnis
-# im Benutzerprofil ein und starten von dort.
+# AppRun for the DAoC UI Editor.
+# The AppImage mount is read-only, but the app writes settings.ini, log.txt and
+# bounds.dat into its working directory and reads data/, icons/, images/
+# relative to it. So we set up a writable working directory in the user profile
+# and start from there.
 
 set -u
 
@@ -15,17 +15,17 @@ APPHOME="${XDG_DATA_HOME:-${HOME}/.local/share}/daoced"
 SETTINGS="${APPHOME}/settings.ini"
 mkdir -p "${APPHOME}"
 
-# Programmressourcen bei jedem Start abgleichen (bleiben so zur JAR passend).
+# Sync program resources on every start (that keeps them matching the JAR).
 cp -f  "${SRC}/daoced.jar" "${APPHOME}/"
 cp -rf "${SRC}/data" "${SRC}/help" "${SRC}/icons" "${SRC}/images" "${APPHOME}/"
 
-# Benutzerdaten nur beim ersten Start anlegen, danach nie ueberschreiben.
+# Create user data only on the first start, never overwrite it afterwards.
 [ -e "${APPHOME}/bounds.dat" ] || cp "${SRC}/bounds.dat" "${APPHOME}/"
 
-# Aufraeumen: aeltere Pakete legten hier ein Attrappen-"ui/" ab (Kopie von data/
-# plus leerem atlantis/). Die App hielt das fuer die DAoC-Installation und
-# oeffnete ihre Datei-Dialoge in diesen Dummy-Pfaden. Nur entfernen, wenn es
-# wirklich die Attrappe ist -- ein echtes ui/ hat eine grosse uimain.xml.
+# Cleanup: older packages dropped a dummy "ui/" here (a copy of data/ plus an
+# empty atlantis/). The app took that for the DAoC installation and opened its
+# file dialogs in those dummy paths. Only remove it if it really is the dummy --
+# a real ui/ has a large uimain.xml.
 if [ -f "${APPHOME}/ui/uimain.xml" ] \
    && cmp -s "${APPHOME}/ui/uimain.xml" "${SRC}/data/uimain.xml" \
    && [ -d "${APPHOME}/ui/atlantis" ] \
@@ -33,9 +33,9 @@ if [ -f "${APPHOME}/ui/uimain.xml" ] \
     rm -rf "${APPHOME}/ui"
 fi
 
-# --- Spielverzeichnis ermitteln ----------------------------------------------
-# Gueltig ist ein Ordner mit ui/uimain.xml und ui/atlantis -- genau das prueft
-# Settings.validateGameDir() in der App.
+# --- Determine the game directory --------------------------------------------
+# Valid is a folder with ui/uimain.xml and ui/atlantis -- exactly what
+# Settings.validateGameDir() checks in the app.
 is_game_dir() {
     [ -n "${1}" ] && [ -f "${1}/ui/uimain.xml" ] && [ -d "${1}/ui/atlantis" ]
 }
@@ -49,16 +49,16 @@ steam_libraries() {
     done
 }
 
-# Gibt das Spielverzeichnis mit abschliessendem "/" aus, sonst nichts.
-# Symlinks werden aufgeloest, damit der Pfad dem entspricht, was auch das
-# Spiel selbst benutzt (Lutris-Prefixe liegen oft hinter einem Symlink).
+# Prints the game directory with a trailing "/", nothing otherwise.
+# Symlinks are resolved so that the path matches what the game itself uses
+# (Lutris prefixes often sit behind a symlink).
 find_game_dir() {
     local d lib
     local had_nullglob=1
     shopt -q nullglob || had_nullglob=0
     shopt -s nullglob
 
-    # Reihenfolge: manuelle Vorgabe, Wine-/Proton-Prefixe, native Ordner, Steam.
+    # Order: manual override, Wine/Proton prefixes, native folders, Steam.
     for d in "${DAOCED_GAME_DIR:-}" \
              "${HOME}"/Games/*/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot \
              "${HOME}"/.wine/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot \
@@ -88,20 +88,20 @@ find_game_dir() {
     return 1
 }
 
-# java.util.Properties liest settings.ini als ISO-8859-1, "\" ist dort ein
-# Escape-Zeichen. Beides hier beruecksichtigen; scheitert die Umkodierung
-# (Pfad ausserhalb von Latin-1), bleibt der Wert leer und die App fragt nach.
+# java.util.Properties reads settings.ini as ISO-8859-1, and "\" is an escape
+# character there. Account for both here; if the re-encoding fails (path outside
+# Latin-1), the value stays empty and the app asks for it.
 prop_value() {
     printf '%s' "${1}" | sed 's/\\/\\\\/g' | iconv -f UTF-8 -t ISO-8859-1 2>/dev/null
 }
 
-# Nur solange kein Spielverzeichnis gesetzt ist. Eine spaetere Aenderung ueber
-# "Programm -> Spielverzeichnis" bleibt damit unangetastet.
+# Only as long as no game directory is set. A later change via
+# "Program -> Game Directory" is therefore left untouched.
 if ! grep -q '^GameDir=.' "${SETTINGS}" 2>/dev/null; then
     GAMEDIR="$(find_game_dir)" || GAMEDIR=""
     GAMEDIR_ESC="$(prop_value "${GAMEDIR}")"
     if [ -n "${GAMEDIR_ESC}" ]; then
-        # Nicht an eine Zeile ohne abschliessenden Umbruch anhaengen.
+        # Do not append to a line without a trailing newline.
         if [ -s "${SETTINGS}" ] && [ -n "$(tail -c1 "${SETTINGS}")" ]; then
             printf '\n' >> "${SETTINGS}"
         fi
@@ -109,10 +109,10 @@ if ! grep -q '^GameDir=.' "${SETTINGS}" 2>/dev/null; then
         if [ -d "${GAMEDIR}ui/custom" ]; then
             printf 'CustomDir=%s\n' "$(prop_value "${GAMEDIR}ui/custom/")" >> "${SETTINGS}"
         fi
-        printf 'DAoCED: Spielverzeichnis erkannt: %s\n' "${GAMEDIR}" >&2
+        printf 'DAoCED: game directory detected: %s\n' "${GAMEDIR}" >&2
     else
-        printf 'DAoCED: kein DAoC-Verzeichnis gefunden, bitte im Einstellungs-Dialog setzen\n' >&2
-        printf 'DAoCED: oder vorgeben mit DAOCED_GAME_DIR="/pfad/zu/Dark Age of Camelot"\n' >&2
+        printf 'DAoCED: no DAoC directory found, please set it in the settings dialog\n' >&2
+        printf 'DAoCED: or specify it with DAOCED_GAME_DIR="/path/to/Dark Age of Camelot"\n' >&2
     fi
 fi
 

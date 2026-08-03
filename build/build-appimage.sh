@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Baut dist/DAoCED-x86_64.AppImage.
-# Das AppDir wird dabei komplett neu aus packaging/ + den Programmdaten im
-# Repo-Wurzelverzeichnis zusammengesetzt; nichts darin ist handgepflegt.
+# Builds dist/DAoCED-x86_64.AppImage.
+# The AppDir is assembled from scratch out of packaging/ plus the program data
+# in the repository root; nothing in it is hand-maintained.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,47 +10,47 @@ APPDIR="${ROOT}/packaging/AppDir"
 PAYLOAD="${APPDIR}/usr/share/daoced"
 OUT="${ROOT}/dist/DAoCED-x86_64.AppImage"
 
-[ -d "${DL}/jre-linux" ]            || { echo "FEHLER: JRE fehlt, erst build/fetch-deps.sh laufen lassen" >&2; exit 1; }
-[ -x "${DL}/appimagetool.AppImage" ] || { echo "FEHLER: appimagetool fehlt, erst build/fetch-deps.sh laufen lassen" >&2; exit 1; }
+[ -d "${DL}/jre-linux" ]            || { echo "ERROR: JRE missing, run build/fetch-deps.sh first" >&2; exit 1; }
+[ -x "${DL}/appimagetool.AppImage" ] || { echo "ERROR: appimagetool missing, run build/fetch-deps.sh first" >&2; exit 1; }
 
-echo "AppImage bauen"
+echo "Building AppImage"
 
-# Gepatchte JAR erzeugen (prueft auch die Pruefsumme des Originals).
+# Produce the patched JAR (also verifies the checksum of the original).
 "${ROOT}/build/patch-jar.sh" >/dev/null
-echo "  JAR gepatcht"
+echo "  JAR patched"
 
 rm -rf "${APPDIR}"
 mkdir -p "${PAYLOAD}" "${APPDIR}/usr/lib"
 
-# --- AppDir-Grundgeruest ----------------------------------------------------
+# --- AppDir skeleton --------------------------------------------------------
 install -m 755 "${ROOT}/packaging/AppRun"         "${APPDIR}/AppRun"
 install -m 644 "${ROOT}/packaging/daoced.desktop" "${APPDIR}/daoced.desktop"
 install -m 644 "${ROOT}/packaging/daoced.png"     "${APPDIR}/daoced.png"
 ln -sf daoced.png "${APPDIR}/.DirIcon"
 
-# --- Java-Runtime -----------------------------------------------------------
+# --- Java runtime -----------------------------------------------------------
 cp -a "${DL}/jre-linux" "${APPDIR}/usr/lib/jre"
-echo "  JRE eingebettet ($(grep -o 'Temurin-[0-9.+]*' "${APPDIR}/usr/lib/jre/release" || echo unbekannt))"
+echo "  JRE embedded ($(grep -o 'Temurin-[0-9.+]*' "${APPDIR}/usr/lib/jre/release" || echo unknown))"
 
-# --- Programmdaten ----------------------------------------------------------
-# Bewusst OHNE ui/: ein mitgeliefertes ui/ wuerde die App als DAoC-Installation
-# missdeuten und ihre Datei-Dialoge in leere Attrappen-Pfade schicken.
+# --- Program data -----------------------------------------------------------
+# Deliberately WITHOUT ui/: a bundled ui/ would make the app mistake it for a
+# DAoC installation and send its file dialogs into empty dummy paths.
 install -m 644 "${ROOT}/build/out/daoced-patched.jar" "${PAYLOAD}/daoced.jar"
 install -m 644 "${ROOT}/bounds.dat"                   "${PAYLOAD}/bounds.dat"
 install -m 644 "${ROOT}/packaging/daoced.png"         "${PAYLOAD}/appicon.png"
 cp -r "${ROOT}/data" "${ROOT}/help" "${ROOT}/icons" "${ROOT}/images" "${PAYLOAD}/"
-echo "  Programmdaten kopiert"
+echo "  program data copied"
 
-# --- Packen -----------------------------------------------------------------
+# --- Packing ----------------------------------------------------------------
 mkdir -p "${ROOT}/dist"
 rm -f "${OUT}"
 
-# appimagetool braucht FUSE. Wo keins da ist (CI-Container), entpackt es sich
-# stattdessen selbst.
+# appimagetool needs FUSE. Where there is none (CI containers), it extracts
+# itself instead.
 if [ ! -r /dev/fuse ]; then
     export APPIMAGE_EXTRACT_AND_RUN=1
 fi
 
 ARCH=x86_64 "${DL}/appimagetool.AppImage" "${APPDIR}" "${OUT}"
 
-echo "  fertig: ${OUT} ($(du -h "${OUT}" | cut -f1))"
+echo "  done: ${OUT} ($(du -h "${OUT}" | cut -f1))"
