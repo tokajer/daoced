@@ -40,6 +40,25 @@ is_game_dir() {
     [ -n "${1}" ] && [ -f "${1}/ui/uimain.xml" ] && [ -d "${1}/ui/atlantis" ]
 }
 
+# Folder names an installation can carry. Matched case-insensitively and with a
+# trailing wildcard, so server-specific copies like "Dark-Age-of-Camelot-Eden"
+# or "DAoC Ywain" are found as well.
+DAOC_PATTERNS=(
+    'dark[ _-]age[ _-]of[ _-]camelot*'
+    'darkageofcamelot*'
+    'daoc*'
+)
+
+# Places an installation can sit: the home directory plus every mounted volume
+# (second disks and external drives -- /mnt/daten-linux, /run/media/<user>/...).
+search_roots() {
+    local r
+    printf '%s\n' "${HOME}"
+    for r in /mnt/* /media/* /media/*/* /run/media/*/*; do
+        [ -d "${r}" ] && [ "${r}" != "${HOME}" ] && printf '%s\n' "${r}"
+    done
+}
+
 steam_libraries() {
     printf '%s\n' "${HOME}/.local/share/Steam" "${HOME}/.steam/steam"
     local vdf
@@ -49,43 +68,80 @@ steam_libraries() {
     done
 }
 
-# Prints the game directory with a trailing "/", nothing otherwise.
-# Symlinks are resolved so that the path matches what the game itself uses
+# Prints every installation found, one per line, resolved and with a trailing
+# "/". Symlinks are resolved so that the path matches what the game itself uses
 # (Lutris prefixes often sit behind a symlink).
-find_game_dir() {
-    local d lib
-    local had_nullglob=1
-    shopt -q nullglob || had_nullglob=0
-    shopt -s nullglob
+collect_game_dirs() {
+    local d pat root lib hit
+    local -a found=()
+    local had_nullglob=1 had_nocaseglob=1
+    shopt -q nullglob   || had_nullglob=0
+    shopt -q nocaseglob || had_nocaseglob=0
+    shopt -s nullglob nocaseglob
 
-    # Order: manual override, Wine/Proton prefixes, native folders, Steam.
-    for d in "${DAOCED_GAME_DIR:-}" \
-             "${HOME}"/Games/*/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot \
-             "${HOME}"/.wine/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot \
-             "${HOME}"/.local/share/wineprefixes/*/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot \
-             "${HOME}"/Games/DarkAgeofCamelot \
-             "${HOME}"/Games/*/Dark\ Age\ of\ Camelot; do
-        if is_game_dir "${d}"; then
-            printf '%s/\n' "$(readlink -f "${d}")"
-            [ "${had_nullglob}" -eq 0 ] && shopt -u nullglob
-            return 0
-        fi
+    emit() {
+        local real seen
+        is_game_dir "${1}" || return 0
+        real="$(readlink -f "${1}")/"
+        for seen in "${found[@]:-}"; do
+            [ "${seen}" = "${real}" ] && return 0
+        done
+        found+=("${real}")
+        printf '%s\n' "${real}"
+    }
+
+    # 1. Explicit override always wins.
+    emit "${DAOCED_GAME_DIR:-}"
+
+    # 2. Dot directories under $HOME -- "*" does not match those.
+    for pat in "${DAOC_PATTERNS[@]}"; do
+        for d in "${HOME}"/.wine/drive_c/Program\ Files*/Electronic\ Arts/${pat} \
+                 "${HOME}"/.local/share/wineprefixes/*/drive_c/Program\ Files*/Electronic\ Arts/${pat}; do
+            emit "${d}"
+        done
     done
 
-    while read -r lib; do
+    # 3. Home and every mounted volume: directly in the root, one folder deeper
+    #    (Games/, Spiele/, ...) and inside Wine/Proton prefixes.
+    while IFS= read -r root; do
+        for pat in "${DAOC_PATTERNS[@]}"; do
+            for d in "${root}"/${pat} \
+                     "${root}"/*/${pat} \
+                     "${root}"/*/drive_c/Program\ Files*/Electronic\ Arts/${pat} \
+                     "${root}"/*/*/drive_c/Program\ Files*/Electronic\ Arts/${pat}; do
+                emit "${d}"
+            done
+        done
+    done < <(search_roots)
+
+    # 4. Steam libraries.
+    while IFS= read -r lib; do
         [ -n "${lib}" ] || continue
-        for d in "${lib}"/steamapps/common/Dark\ Age\ of\ Camelot \
-                 "${lib}"/steamapps/compatdata/*/pfx/drive_c/Program\ Files*/Electronic\ Arts/Dark\ Age\ of\ Camelot; do
-            if is_game_dir "${d}"; then
-                printf '%s/\n' "$(readlink -f "${d}")"
-                [ "${had_nullglob}" -eq 0 ] && shopt -u nullglob
-                return 0
-            fi
+        for pat in "${DAOC_PATTERNS[@]}"; do
+            for d in "${lib}"/steamapps/common/${pat} \
+                     "${lib}"/steamapps/compatdata/*/pfx/drive_c/Program\ Files*/Electronic\ Arts/${pat}; do
+                emit "${d}"
+            done
         done
     done < <(steam_libraries)
 
-    [ "${had_nullglob}" -eq 0 ] && shopt -u nullglob
-    return 1
+    # 5. Last resort for a folder named something else entirely: a bounded scan
+    #    of the same roots. Capped at 8 s, 5 levels deep and without crossing
+    #    into other file systems, so it cannot run away on a large disk.
+    if [ "${#found[@]}" -eq 0 ] && command -v timeout >/dev/null 2>&1; then
+        while IFS= read -r root; do
+            while IFS= read -r hit; do
+                emit "${hit%/ui/uimain.xml}"
+            done < <(timeout 8 find "${root}" -maxdepth 5 -xdev -type f \
+                          -path '*/ui/uimain.xml' -print 2>/dev/null)
+            [ "${#found[@]}" -gt 0 ] && break
+        done < <(search_roots)
+    fi
+
+    unset -f emit
+    [ "${had_nullglob}"   -eq 0 ] && shopt -u nullglob
+    [ "${had_nocaseglob}" -eq 0 ] && shopt -u nocaseglob
+    return 0
 }
 
 # java.util.Properties reads settings.ini as ISO-8859-1, and "\" is an escape
@@ -95,25 +151,87 @@ prop_value() {
     printf '%s' "${1}" | sed 's/\\/\\\\/g' | iconv -f UTF-8 -t ISO-8859-1 2>/dev/null
 }
 
-# Only as long as no game directory is set. A later change via
-# "Program -> Game Directory" is therefore left untouched.
-if ! grep -q '^GameDir=.' "${SETTINGS}" 2>/dev/null; then
-    GAMEDIR="$(find_game_dir)" || GAMEDIR=""
-    GAMEDIR_ESC="$(prop_value "${GAMEDIR}")"
-    if [ -n "${GAMEDIR_ESC}" ]; then
-        # Do not append to a line without a trailing newline.
-        if [ -s "${SETTINGS}" ] && [ -n "$(tail -c1 "${SETTINGS}")" ]; then
-            printf '\n' >> "${SETTINGS}"
+# Reads a key back out of settings.ini and undoes that encoding.
+prop_get() {
+    [ -f "${SETTINGS}" ] || return 0
+    sed -n "s/^${1}=//p" "${SETTINGS}" | tail -n1 \
+        | iconv -f ISO-8859-1 -t UTF-8 2>/dev/null | sed 's/\\\\/\\/g'
+}
+
+# Writes a key, replacing an existing line instead of appending a second one.
+prop_set() {
+    local key="${1}" val tmp="${SETTINGS}.tmp"
+    val="$(prop_value "${2}")"
+    [ -n "${val}" ] || return 1
+    if [ -f "${SETTINGS}" ]; then
+        grep -v "^${key}=" "${SETTINGS}" > "${tmp}" 2>/dev/null || : > "${tmp}"
+    else
+        : > "${tmp}"
+    fi
+    # Do not append to a line without a trailing newline.
+    if [ -s "${tmp}" ] && [ -n "$(tail -c1 "${tmp}")" ]; then
+        printf '\n' >> "${tmp}"
+    fi
+    printf '%s=%s\n' "${key}" "${val}" >> "${tmp}"
+    mv "${tmp}" "${SETTINGS}"
+}
+
+# The app needs the game ROOT in GameDir -- it appends "ui/" itself. Picking
+# ".../ui/custom" in the settings dialog is the classic mistake and leaves the
+# app stuck in the settings dialog on every start. Walk back up to three levels.
+repair_game_dir() {
+    local d="${1%/}" i
+    for i in 1 2 3; do
+        d="$(dirname "${d}")"
+        if [ "${d}" = "/" ] || [ "${d}" = "." ]; then
+            return 1
         fi
-        printf 'GameDir=%s\n' "${GAMEDIR_ESC}" >> "${SETTINGS}"
-        if [ -d "${GAMEDIR}ui/custom" ]; then
-            printf 'CustomDir=%s\n' "$(prop_value "${GAMEDIR}ui/custom/")" >> "${SETTINGS}"
+        if is_game_dir "${d}"; then
+            printf '%s/\n' "${d}"
+            return 0
         fi
+    done
+    return 1
+}
+
+# A valid GameDir is never touched -- a change made via "Program -> Game
+# Directory" is therefore preserved. An invalid one is repaired, otherwise the
+# app greets the user with its modal settings dialog on every single start
+# (and "Cancel" in that dialog quits the program).
+GAMEDIR_CUR="$(prop_get GameDir)"
+if ! is_game_dir "${GAMEDIR_CUR%/}"; then
+    GAMEDIR=""
+    if [ -n "${GAMEDIR_CUR}" ]; then
+        GAMEDIR="$(repair_game_dir "${GAMEDIR_CUR}")" || GAMEDIR=""
+        [ -n "${GAMEDIR}" ] && printf 'DAoCED: GameDir pointed into the installation (%s), corrected\n' "${GAMEDIR_CUR}" >&2
+    fi
+    if [ -z "${GAMEDIR}" ]; then
+        mapfile -t CANDIDATES < <(collect_game_dirs)
+        GAMEDIR="${CANDIDATES[0]:-}"
+        if [ "${#CANDIDATES[@]}" -gt 1 ]; then
+            printf 'DAoCED: several DAoC installations found:\n' >&2
+            printf 'DAoCED:   %s\n' "${CANDIDATES[@]}" >&2
+            printf 'DAoCED: using the first one -- pick another with DAOCED_GAME_DIR="/path/to/install"\n' >&2
+        fi
+    fi
+
+    if [ -n "${GAMEDIR}" ] && prop_set GameDir "${GAMEDIR}"; then
         printf 'DAoCED: game directory detected: %s\n' "${GAMEDIR}" >&2
     else
         printf 'DAoCED: no DAoC directory found, please set it in the settings dialog\n' >&2
         printf 'DAoCED: or specify it with DAOCED_GAME_DIR="/path/to/Dark Age of Camelot"\n' >&2
     fi
+fi
+
+# CustomDir is where the app loads the project from on startup. If it is missing
+# or gone (renamed folder, unmounted disk), point it at the installation's
+# ui/custom -- otherwise the app silently falls back to its empty data/ project.
+CUSTOMDIR_CUR="$(prop_get CustomDir)"
+GAMEDIR_CUR="$(prop_get GameDir)"
+if [ -n "${GAMEDIR_CUR}" ] && [ ! -d "${CUSTOMDIR_CUR}" ] \
+   && [ -d "${GAMEDIR_CUR%/}/ui/custom" ]; then
+    prop_set CustomDir "${GAMEDIR_CUR%/}/ui/custom/" \
+        && printf 'DAoCED: custom directory set to %s/ui/custom/\n' "${GAMEDIR_CUR%/}" >&2
 fi
 
 cd "${APPHOME}" || exit 1

@@ -30,21 +30,50 @@ read-only. Requires FUSE; without FUSE:
 `./DAoCED-x86_64.AppImage --appimage-extract-and-run`.
 
 Also on the first start, `AppRun` looks for the DAoC installation and writes it
-as `GameDir`/`CustomDir` into `settings.ini`. Searched – in this order – are
-`$DAOCED_GAME_DIR`, Wine/Proton prefixes under `~/Games/*/drive_c/…`, `~/.wine`,
-`~/.local/share/wineprefixes/*`, the native folders `~/Games/DarkAgeofCamelot`
-and `~/Games/*/Dark Age of Camelot`, and finally the Steam libraries from
-`libraryfolders.vdf`. A folder counts as valid if it contains `ui/uimain.xml`
-**and** `ui/atlantis` – exactly what the app checks in
+as `GameDir`/`CustomDir` into `settings.ini`. A folder counts as valid if it
+contains `ui/uimain.xml` **and** `ui/atlantis` – exactly what the app checks in
 `Settings.validateGameDir()`. Symlinks are resolved.
 
-If nothing is found, `GameDir` stays empty and the app asks in the settings
-dialog as before. The path can be given explicitly with
+Searched – in this order – are:
+
+1. `$DAOCED_GAME_DIR`.
+2. The Wine prefixes `~/.wine` and `~/.local/share/wineprefixes/*`.
+3. The home directory **and every mounted volume** (`/mnt/*`, `/media/*`,
+   `/media/*/*`, `/run/media/*/*`) – in the root itself, one folder deeper
+   (`Games/`, `Spiele/`, …) and inside Wine/Proton prefixes
+   (`*/drive_c/Program Files*/Electronic Arts/…`).
+4. The Steam libraries from `libraryfolders.vdf`.
+5. Only if all of that comes up empty: a bounded scan of the same locations for
+   a `ui/uimain.xml` (max. 8 s, 5 levels deep, no crossing of file systems).
+
+The folder name is matched case-insensitively and with a trailing wildcard, so
+server-specific copies such as `Dark-Age-of-Camelot-Eden`, `DarkAgeofCamelot` or
+`DAoC Ywain` are found too – on a second disk like
+`/mnt/daten-linux/Games/Dark-Age-of-Camelot-Eden` as well.
+
+If **several** installations are found, all of them are printed and the first one
+is used. Pick a different one explicitly with
 ```bash
 DAOCED_GAME_DIR="/path/to/Dark Age of Camelot" ./DAoCED-x86_64.AppImage
 ```
-A `GameDir` that is already set is never overwritten – changes made via
-"Program → Game Directory" are therefore preserved.
+If nothing is found, `GameDir` stays empty and the app asks in the settings
+dialog as before.
+
+A **valid** `GameDir` is never overwritten – changes made via "Program → Game
+Directory" are therefore preserved. An **invalid** one is corrected, because
+otherwise the app opens its modal settings dialog on every start (and "Cancel"
+there quits the program). Two cases are handled:
+
+* `GameDir` points *into* the installation – typically `…/ui/custom`, the obvious
+  pick in the directory chooser. The app appends `ui/` itself, so it then looks
+  for `…/ui/custom/ui/uimain.xml` and the start fails with "Root node could not
+  be loaded". `AppRun` walks up to three levels back up to the real game root.
+* `GameDir` is unusable otherwise (folder renamed, disk not mounted) – then the
+  search above runs again. If it finds nothing, the old value stays as it is.
+
+`CustomDir` is repaired the same way: if the stored project folder does not
+exist, it is set to `<GameDir>/ui/custom`, otherwise the app quietly falls back
+to its empty `data/` project.
 
 ### Windows
 Unpack the ZIP to a location **with write permissions** (Desktop/Documents,
@@ -118,10 +147,36 @@ the 42-byte stub `data/uimain.xml` **and** `ui/atlantis` empty).
 > less noticeable (the folder sits next to the EXE there), but the Windows ZIP
 > has not been touched here yet.
 
+## Troubleshooting: the AppImage "does not start"
+
+Symptom: the AppImage is launched, a welcome message and the settings dialog
+appear – and after "Cancel" nothing happens at all. That is not a crash:
+`Main.checkFirstLoad()` shows that dialog whenever `GameDir` does not validate,
+and `SettingsDialog.cancel()` calls `System.exit(0)` on the first start.
+
+So the cause is always the game directory. Older packages only searched below
+`$HOME` and only for the folder name `Dark Age of Camelot`; an installation on a
+second disk under a server-specific name –
+`/mnt/daten-linux/Games/Dark-Age-of-Camelot-Eden`, say – was never found, and
+picking `…/ui/custom` in the dialog left `GameDir` permanently invalid.
+
+Both are handled now (see "Linux" above). To check the detection:
+```bash
+./DAoCED-x86_64.AppImage        # prints what it found to stderr
+grep -E '^(GameDir|CustomDir)=' ~/.local/share/daoced/settings.ini
+```
+`GameDir` must be the **game root** – the folder containing `camelot.exe` and
+`ui/` – not a folder inside `ui/`.
+
 ## Tested
 - **Linux:** AppImage started, window opened, `~/.local/share/daoced` populated,
   `log.txt` written. First start checked with a fresh `XDG_DATA_HOME`: the game
   directory was detected, `GameDir`/`CustomDir` were set, the real `ui/custom`
   project was loaded automatically, no settings dialog.
+- **Linux, game on a second disk:** installation under
+  `/mnt/daten-linux/Games/Dark-Age-of-Camelot-Eden` found in ~0.4 s, two parallel
+  installations listed and the first one chosen, `DAOCED_GAME_DIR` override
+  honoured, a `GameDir` pointing at `…/ui/custom` corrected back to the game
+  root, a valid `GameDir` left untouched.
 - **Windows:** checked under Wine – the bundled JRE runs, `DAoCED.exe` starts
   `javaw.exe -jar daoced.jar`, `log.txt` is written.
