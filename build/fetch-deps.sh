@@ -12,6 +12,10 @@ JRE_LINUX_URL="https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jre/hot
 JRE_WINDOWS_URL="https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 LAUNCH4J_URL="https://sourceforge.net/projects/launch4j/files/launch4j-3/3.50/launch4j-3.50-linux-x64.tgz/download"
+# Eclipse compiler: a single JAR that runs on the JRE above, no JDK needed.
+# Pinned, so that patch-jar.sh stays reproducible.
+ECJ_URL="https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.36.0/ecj-3.36.0.jar"
+ECJ_SHA256="a9a969911a55ffd7ad04d3ca4caf4f363b7b80a27701289dba3cc713084080c0"
 
 mkdir -p "${DL}"
 
@@ -31,6 +35,8 @@ fetch "${JRE_LINUX_URL}"    "jre-linux.tar.gz"
 fetch "${JRE_WINDOWS_URL}"  "jre-windows.zip"
 fetch "${APPIMAGETOOL_URL}" "appimagetool.AppImage"
 fetch "${LAUNCH4J_URL}"     "launch4j.tgz"
+fetch "${ECJ_URL}"          "ecj.jar"
+echo "${ECJ_SHA256}  ${DL}/ecj.jar" | sha256sum -c --quiet
 
 chmod +x "${DL}/appimagetool.AppImage"
 

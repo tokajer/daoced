@@ -8,8 +8,8 @@ so a Java installation is **not** required.
 >
 > The DAoC UI Editor was written by **Brad Townsend** and is published at
 > **<https://www.bradtownsend.com/daoced/>**. This repository contains **no**
-> version of the editor of its own – it merely packages the original
-> `daoced.jar` so that it starts on today's Linux and Windows without a
+> version of the editor of its own – it packages the original `daoced.jar` with
+> a few fixes (see below) so that it runs on today's Linux and Windows without a
 > preinstalled Java. All credit for the program goes to him.
 >
 > Please get the original version and current news directly from him:
@@ -39,7 +39,21 @@ In addition, the editor only accepts TGA images that end with the
 `TRUEVISION-XFILE.` footer. That footer is optional, so valid files without it
 were rejected with "Invalid file format".
 
-[`build/patch-jar.sh`](build/patch-jar.sh) replaces exactly those **seven bytes**
+Saving is changed as well. The original writes every file from scratch, even
+without any change, and thereby loses indentation, blank lines, element order,
+some comments and every element it does not know. The patched version
+
+- does not touch files without changes,
+- carries only the changed values, controls and templates over into the existing
+  text and leaves everything else byte for byte as it was,
+- writes in the encoding the file declares (the original garbled umlauts),
+- keeps a `.bak` copy if a file was changed outside the editor in the meantime.
+
+The code for that is in [`patch/src/`](patch/src/). `IncludeNode.java` in there is
+based on the decompiled original class and therefore remains subject to Brad
+Townsend's terms.
+
+[`build/patch-jar.sh`](build/patch-jar.sh) compiles these classes, replaces exactly those **seven bytes**
 `0x5C` (`\`) with `0x2F` (`/`), changes **one more byte** in the TGA reader so that
 the footer is no longer required (`ifne` → `ifge`), and afterwards removes the orphaned JAR signature,
 because otherwise the JVM rejects the modified classes. Forward slashes work just

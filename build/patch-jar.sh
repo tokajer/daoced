@@ -14,6 +14,10 @@
 # "TRUEVISION-XFILE." footer ("Invalid file format."), although that footer only
 # came with TGA 2.0 and is optional.
 #
+# Saving cannot be fixed with single bytes: the editor rewrites every file from
+# scratch and thereby drops its formatting. For that, the classes in patch/src/
+# are compiled and put into the JAR.
+#
 # In addition the orphaned JAR signature is removed, otherwise the JVM refuses
 # the modified classes.
 set -euo pipefail
@@ -22,6 +26,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC_JAR="${1:-${ROOT}/daoced.jar}"
 OUT_JAR="${2:-${ROOT}/build/out/daoced-patched.jar}"
 
+JAVA="${ROOT}/packaging/downloads/jre-linux/bin/java"
+ECJ="${ROOT}/packaging/downloads/ecj.jar"
 # Known checksum of the original (daoced.jar v1.80, 2011-12-16).
 EXPECTED_SHA256="427550bd243b3d0f879842bcddb17f16e789c32ce586e234b6a4e2c0b313837b"
 
@@ -46,6 +52,7 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 [ -f "${SRC_JAR}" ] || die "original JAR not found: ${SRC_JAR}"
 command -v unzip >/dev/null || die "unzip is required"
 command -v zip   >/dev/null || die "zip is required"
+[ -x "${JAVA}" ] && [ -f "${ECJ}" ] || die "compiler missing, run build/fetch-deps.sh first"
 
 echo "Patching JAR: ${SRC_JAR}"
 
@@ -81,7 +88,13 @@ for entry in "${PATCHES[@]}"; do
 done
 log "${#PATCHES[@]} bytes replaced"
 
-# --- 2. Remove the JAR signature -------------------------------------------
+# --- 2. Replace classes -----------------------------------------------------
+"${JAVA}" -jar "${ECJ}" -8 -nowarn -encoding UTF-8 -cp "${SRC_JAR}" -d "${WORK}/classes" "${ROOT}/patch/src"
+find "${WORK}/classes" -type f -exec touch -r "${SRC_JAR}" {} +
+cp -a "${WORK}/classes/." "${WORK}/jar/"
+log "$(find "${WORK}/classes" -type f | wc -l) classes compiled from patch/src/"
+
+# --- 3. Remove the JAR signature -------------------------------------------
 # The signature covers the old class digests. If it stays in, the JVM aborts
 # with a SecurityException. The manifest is reduced to the essentials.
 rm -f "${WORK}/jar/META-INF/"*.RSA "${WORK}/jar/META-INF/"*.DSA "${WORK}/jar/META-INF/"*.SF
@@ -94,7 +107,7 @@ printf 'Manifest-Version: 1.0\r\nClass-Path: .\r\nMain-Class: daoc.editor.Main\r
 touch -r "${SRC_JAR}" "${WORK}/jar/META-INF/MANIFEST.MF"
 log "signature removed, manifest rewritten"
 
-# --- 3. Repack --------------------------------------------------------------
+# --- 4. Repack --------------------------------------------------------------
 # Pack reproducibly so that two runs produce the same checksum:
 #  * Directory entries get the current time when unpacking. That lands in the
 #    ZIP with 2-second resolution -- without normalising it, two builds would

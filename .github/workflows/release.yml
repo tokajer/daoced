@@ -41,7 +41,8 @@ jobs:
             packaging/downloads/jre-windows.zip
             packaging/downloads/appimagetool.AppImage
             packaging/downloads/launch4j.tgz
-          key: deps-temurin21-appimagetool-launch4j350-v1
+            packaging/downloads/ecj.jar
+          key: deps-temurin21-appimagetool-launch4j350-ecj336-v2
 
       - name: Fetch build tools
         run: ./build/fetch-deps.sh
