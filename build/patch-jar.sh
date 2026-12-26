@@ -8,8 +8,14 @@
 #
 # The patch is minimal: seven single bytes 0x5C ("\") become 0x2F ("/").
 # Forward slashes work just as well on Windows, so the JAR stays usable across
-# platforms. In addition the orphaned JAR signature is removed, otherwise the
-# JVM refuses the modified classes.
+# platforms.
+#
+# An eighth byte fixes the TGA reader: it rejects every file without the
+# "TRUEVISION-XFILE." footer ("Invalid file format."), although that footer only
+# came with TGA 2.0 and is optional.
+#
+# In addition the orphaned JAR signature is removed, otherwise the JVM refuses
+# the modified classes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,16 +25,19 @@ OUT_JAR="${2:-${ROOT}/build/out/daoced-patched.jar}"
 # Known checksum of the original (daoced.jar v1.80, 2011-12-16).
 EXPECTED_SHA256="427550bd243b3d0f879842bcddb17f16e789c32ce586e234b6a4e2c0b313837b"
 
-# Places to patch: <class file>:<byte offset from 0>
-# Each offset points at a "\" inside a constant pool entry.
+# Places to patch: <class file>:<byte offset from 0>:<old byte>:<new byte>
+# 5c -> 2f: a "\" inside a constant pool entry becomes "/".
+# 9a -> 9c: the branch "footer matches" goes from ifne to ifge. The tested value
+#           is a boolean (0 or 1), so the branch is now always taken.
 PATCHES=(
-    "daoc/editor/model/Settings.class:989"             # "ui\"            -> "ui/"
-    "daoc/editor/model/Settings.class:2177"            # "images\bg.jpg"  -> "images/..."
-    "daoc/editor/ui/actions/LoadProjectAction.class:2277"
-    "daoc/editor/ui/actions/SaveAsAction.class:1527"
-    "daoc/editor/ui/dialogs/CreateProject.class:2499"  # "\custom"        -> "/custom"
-    "daoc/editor/ui/dialogs/CreateProject.class:2593"
-    "daoc/editor/ui/editors/FileEditor.class:2001"     # endsWith("\")   -> endsWith("/")
+    "daoc/editor/model/Settings.class:989:5c:2f"             # "ui\"            -> "ui/"
+    "daoc/editor/model/Settings.class:2177:5c:2f"            # "images\bg.jpg"  -> "images/..."
+    "daoc/editor/ui/actions/LoadProjectAction.class:2277:5c:2f"
+    "daoc/editor/ui/actions/SaveAsAction.class:1527:5c:2f"
+    "daoc/editor/ui/dialogs/CreateProject.class:2499:5c:2f"  # "\custom"        -> "/custom"
+    "daoc/editor/ui/dialogs/CreateProject.class:2593:5c:2f"
+    "daoc/editor/ui/editors/FileEditor.class:2001:5c:2f"     # endsWith("\")   -> endsWith("/")
+    "tga/TGAReader.class:3114:9a:9c"                         # accept TGA files without footer
 )
 
 log() { printf '  %s\n' "$*"; }
@@ -54,23 +63,23 @@ trap 'rm -rf "${WORK}"' EXIT
 
 unzip -qo "${SRC_JAR}" -d "${WORK}/jar"
 
-# --- 1. Backslashes to forward slashes -------------------------------------
+# --- 1. Patch single bytes --------------------------------------------------
 for entry in "${PATCHES[@]}"; do
-    file="${WORK}/jar/${entry%:*}"
-    offset="${entry##*:}"
-    [ -f "${file}" ] || die "class missing from the JAR: ${entry%:*}"
+    IFS=: read -r class offset old new <<< "${entry}"
+    file="${WORK}/jar/${class}"
+    [ -f "${file}" ] || die "class missing from the JAR: ${class}"
 
-    # Before writing, check that there really is a "\" at that spot.
+    # Before writing, check that the expected byte really is at that spot.
     current="$(dd if="${file}" bs=1 skip="${offset}" count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')"
-    [ "${current}" = "5c" ] || die "At ${entry} there is 0x${current} instead of 0x5c (backslash)."
+    [ "${current}" = "${old}" ] || die "At ${class}:${offset} there is 0x${current} instead of 0x${old}."
 
     # Remember the timestamp: dd would set it to "now", which later ends up as a
     # differing DOS timestamp in the ZIP and makes the build unreproducible.
     stamp="$(stat -c %y "${file}")"
-    printf '/' | dd of="${file}" bs=1 seek="${offset}" count=1 conv=notrunc status=none
+    printf "\\x${new}" | dd of="${file}" bs=1 seek="${offset}" count=1 conv=notrunc status=none
     touch -d "${stamp}" "${file}"
 done
-log "${#PATCHES[@]} bytes 0x5c -> 0x2f replaced"
+log "${#PATCHES[@]} bytes replaced"
 
 # --- 2. Remove the JAR signature -------------------------------------------
 # The signature covers the old class digests. If it stays in, the JVM aborts

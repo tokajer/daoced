@@ -35,8 +35,13 @@ backslash as the path separator. On Linux, `\` is not a separator but an ordinar
 character in a file name – so path checks fail there (e.g. "Background image must
 contain a valid file name", because `images\background.jpg` is not found).
 
+In addition, the editor only accepts TGA images that end with the
+`TRUEVISION-XFILE.` footer. That footer is optional, so valid files without it
+were rejected with "Invalid file format".
+
 [`build/patch-jar.sh`](build/patch-jar.sh) replaces exactly those **seven bytes**
-`0x5C` (`\`) with `0x2F` (`/`) and afterwards removes the orphaned JAR signature,
+`0x5C` (`\`) with `0x2F` (`/`), changes **one more byte** in the TGA reader so that
+the footer is no longer required (`ifne` → `ifge`), and afterwards removes the orphaned JAR signature,
 because otherwise the JVM rejects the modified classes. Forward slashes work just
 as well on Windows – the patched JAR therefore stays usable on both platforms.
 The script checks the SHA-256 of the original beforehand and verifies every byte
